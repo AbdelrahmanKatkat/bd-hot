@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bd-hot"
+version = "0.0.1"
+description = "Oriented-box bridge detection helpers for fAIr: preprocessing, decoding, georeferencing, training and evaluation"
+readme = "README.md"
+requires-python = ">=3.12"
+# Core = inference: numpy, and Pillow to decode chips (JPEG named .tif, PNG, TIFF) and resize them (BOX, BICUBIC;
+# `Image.Resampling` needs Pillow >= 9.1). No OpenCV, GDAL/rasterio, pyproj or torch on the inference path.
+dependencies = ["numpy", "Pillow>=9.1"]
+
+[project.optional-dependencies]
+# What the fAIr training image installs: fine-tuning and ONNX export (Ultralytics >= 8.4.118 for the OBB augmentation
+# fixes, docs/augmentation.md). onnxslim and onnxruntime are needed by Ultralytics' ONNX export; versions as spd-hot.
+# The CUDA build of torch is chosen by the training image, not here.
+train = ["onnx>=1.17", "onnxslim>=0.1.82", "onnxruntime>=1.20", "ultralytics>=8.4.118"]
+# Run an exported ONNX locally (scripts/predict.py, scripts/evaluate.py). The fAIr serving base brings its own onnxruntime.
+infer = ["onnxruntime>=1.18"]
+# Network metrics (road_graph, attach, apls, topo, crossing, evaluate_network) and scripts/score_bridges.py; never needed
+# for inference.
+eval = ["scipy", "shapely>=2.0", "pyproj"]
+test = ["pytest", "scipy", "shapely>=2.0", "pyproj"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bd_hot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110

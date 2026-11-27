@@ -1,0 +1,9 @@
+research/
+data/
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+*.onnx
+weights/
