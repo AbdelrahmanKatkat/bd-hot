@@ -510,7 +510,7 @@ fixed by design, so they are not worth a user-facing key. [P]
 - `TrainParams` (`src/bd_hot/params.py`) holds arm A3 as its defaults: `degrees` 180, `mosaic` 0, `close_mosaic` 0, flips
   0.5 / 0.5, `scale` 0.1, `translate` 0.1, HSV 0.015 / 0.7 / 0.4, all PROVISIONAL until E4. `bd_hot.train` passes every
   key of 6.1 to `YOLO.train`: the user keys from `TrainParams`, the fixed zeros (`shear`, `perspective`, `copy_paste`,
-  `mixup`, `cutmix`, `multi_scale`, `bgr`) and `rect=False` from `FIXED_TRAIN_ARGS` (`tests/test_train.py`).
+  `mixup`, `cutmix`, `multi_scale`, `bgr`) and `rect=False` from `INTERNAL_TRAIN_ARGS` (`tests/test_train.py`).
 - The parser refuses `close_mosaic >= epochs` when `mosaic > 0` (the trap of 2.1); with `mosaic` 0 it is ignored.
 - `plots=False` does not stop the Arial.ttf download: `check_det_dataset` calls `check_font` on every training run
   (`data/utils.py:827`) [V]. `bd_hot.train` switches that call off for the duration of the run.

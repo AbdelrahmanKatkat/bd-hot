@@ -24,7 +24,7 @@ from model_fixtures import DOTA_NAMES, save_checkpoint, write_dataset
 from bd_hot import train as train_module
 from bd_hot.params import TrainParams, parse_train_params
 from bd_hot.train import (
-    FIXED_TRAIN_ARGS,
+    INTERNAL_TRAIN_ARGS,
     LOG_LINES_PER_EPOCH,
     _Progress,
     _resolve_device,
@@ -188,7 +188,9 @@ def test_every_key_goes_to_ultralytics_explicitly(fake_ultralytics, dataset):
         0,
         "cpu",
     )
-    assert {key: sent[key] for key in FIXED_TRAIN_ARGS} == FIXED_TRAIN_ARGS
+    assert {key: sent[key] for key in INTERNAL_TRAIN_ARGS} == INTERNAL_TRAIN_ARGS
+    # Ultralytics' default bias warm-up lr (0.1) is 100x AdamW's lr0 and is only reset on `optimizer=auto`.
+    assert (sent["warmup_bias_lr"], sent["warmup_epochs"]) == (0.0, 1.0)
     assert (sent["rect"], sent["cls_remap"], sent["plots"], sent["shear"], sent["copy_paste"]) == (
         False,
         True,

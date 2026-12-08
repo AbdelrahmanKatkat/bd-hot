@@ -269,7 +269,7 @@ whether the code is maintained.
 | RTMDet-R-l (2022) | 78.8 SS; 81.33 MS (COCO-pretrained) | 55.2 / 57.33 | Apache-2.0 | MMRotate 1.x, last commit 2024-09 (`research.md` 5.1) | network is plain conv; via MMDeploy, NMS outside [?] |
 | PPYOLOE-R-l / x (2022) | 78.1 / 78.3 SS | 54.0 / 55.0 SS | Apache-2.0 | PaddlePaddle | not checked |
 | Oriented R-CNN R50 (2021) | 75.87 / 80.87 | 54.78 / 61.09 | Apache-2.0 | MMRotate | needs `RoIAlignRotated` (custom op, MMDeploy's ORT op library) |
-| LSKNet-S + ORCNN (2023) | 77.49 / 81.64 | 57.72 / **63.13** | CC BY-NC 4.0 | MMRotate (mmcv-full), README news up to 2025-08 | two-stage: custom ops; no ONNX path documented |
+| LSKNet-S + ORCNN (2023) | 77.49 / 81.64 | 57.72 / **63.13** | CC BY-NC 4.0 | MMRotate (mmcv-full), README news up to 2025-08 | two-stage: custom ops; no ONNX path documented. **Dropped 2026-12-08** (user): needs `RoIAlignRotated`, which fAIr's plain onnxruntime does not provide (`research.md`, "Other models") |
 | Strip R-CNN-S (2025) | 80.06 / 82.28 | 57.44 / 62.40 | CC BY-NC 4.0 | MMRotate, checkpoints on Google Drive | two-stage: custom ops; none documented |
 | PKINet-S (CVPR 2024) | 78.39 SS | not checked | Apache-2.0 | MMRotate 1.x / MMEngine; PKINet-v2 listed for ECCV 2026 (arXiv 2603.16341, not read) | two-stage: custom ops; none documented |
 | LEGNet-S (ICCVW 2025) | 80.03 SS | not checked | CC BY-NC 4.0 in the README (the sidebar says MIT: inconsistent) | MMRotate (mmcv-full 1.7.2) | none documented |
@@ -357,7 +357,7 @@ Script `freeze_shares.py` (output `freeze_shares.txt`): share of parameters left
 | Setting | `spd-hot` (start here) | Ultralytics facts | Proposal for E4 |
 |---|---|---|---|
 | Optimizer, lr | AdamW, `lr0=0.01`, explicit (so `lr0` is used) | Default comment: "SGD=1e-2, Adam/AdamW=1e-3" (`default.yaml:94`); `optimizer=auto` with nc=1 picks AdamW at `0.002 * 5 / (4 + nc)` = **0.002** for runs under 10,000 iterations, else MuSGD 0.01 (`trainer.py:1186-1195`) | keep AdamW explicit; compare `lr0` 0.01 (spd-hot) with 0.002 (Ultralytics' own AdamW choice for nc=1). 0.01 is 5x that |
-| Epochs, patience, schedule | 10, 3, cosine | `warmup_epochs: 3` (`default.yaml:98`): 30% of a 10-epoch run is warm-up | from the pilot and D8 |
+| Epochs, patience, schedule | 10, 3, cosine | `warmup_epochs: 3` (`default.yaml:98`): 30% of a 10-epoch run is warm-up. `warmup_bias_lr: 0.1` (`default.yaml:100`) is reset to 0 only by `optimizer=auto` (`trainer.py:1195`), so with an explicit AdamW every bias starts warm-up at 100x lr0 | from the pilot and D8. **Since 2026-12-08** bd-hot passes `warmup_epochs=1`, `warmup_bias_lr=0` in `INTERNAL_TRAIN_ARGS` (review F2); runs before that (r01-r09, B0) had 3 and 0.1 |
 | Mosaic | not set (default 1.0) | `close_mosaic: 10` closes mosaic for the last 10 epochs (`trainer.py:490-512`): **a 10-epoch run never uses mosaic** | nothing to do at 10 epochs; if epochs grow, test `close_mosaic` = epochs (mosaic cuts bridges) |
 | Rotation | not set (`degrees: 0.0`) | rotation is applied to the 4 corners and OBBs are kept oriented (`augment.py:1062`, `preserve_obb`) | `degrees` up to 180 (aerial images have no "up"), with `flipud: 0.5`, `fliplr: 0.5` |
 | Scale | `scale: 0.0` | default 0.5 | 0.0-0.2: the GSD is fixed by the mosaic resampling |

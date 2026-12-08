@@ -70,6 +70,23 @@ class in a `class` property [V] `model.md:143-146`.
 | **AFID** (Purdue 2022, UAV) | drone 2K/2.7K, "multiple camera perspectives", Wabash River and Wildcat Creek (Indiana) | 2K-2.7K | `Bridge` is one of 8 classes; bridge images in separate folders; count [?] | per-pixel masks | No | "Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)" | PURR DOI 10.4231/B129-XD47, 826 MB | The only drone river-bridge set found; masks → boxes possible on nadir frames; small |
 | SODA-A, xView, UAVid | — | — | **no bridge class** | — | — | — | — | — |
 
+**GLH-Bridge licence, re-checked 2026-11-30** [V unless marked]:
+
+- HF card (`ll-13/GLH-Bridge`, commit `0fbe6f9`, not gated): `license: mit`, no other terms.
+- Project page (`luo-z13.github.io/GLH-Bridge-page/`): download links (Baidu, HF) and Codabench only; no licence or terms text.
+- Paper (arXiv 2312.02481v1): no dataset licence or usage terms; imagery from "Google Earth and MapBox", downloaded with
+  Google Earth.
+- A secondary source (VesselBench-800K paper, arXiv 2609.37003) says GLH-Bridge is "academic research only"; not found in
+  any primary source [?].
+- Google Earth End User Additional Terms (modified 2025-06-04): no copying of content unless the permissions page or law
+  (fair use) allows it; no mass downloading or bulk feeds; no using Google Earth to create or augment mapping-related
+  datasets. Mapbox imagery terms not checked [?].
+- Reading [I]: the authors' MIT tag can only cover what they own (the labels, the packaging); the imagery rights stay with
+  Google / Mapbox and their providers. This is the same situation as the DOTA checkpoint bd-hot already starts from (Google
+  Earth imagery, "academic purposes only"). Local research and pretraining fall under the user's acceptance of
+  non-commercial / academic terms; whether weights pretrained on it may ship in a fAIr pack whose output feeds OSM is a policy
+  question for HOT (OSM does not accept data derived from Google imagery), to be settled once for DOTA and GLH together.
+
 Sources: GLH-Bridge [arXiv 2312.02481 (HTML)](https://arxiv.org/html/2312.02481) and its Table 1
 ([ar5iv](https://ar5iv.labs.arxiv.org/html/2312.02481)), [HF card](https://huggingface.co/datasets/ll-13/GLH-Bridge), HF tree API
 (sizes), [project page](https://luo-z13.github.io/GLH-Bridge-page/); DOTA [dataset page](https://captain-whu.github.io/DOTA/dataset.html)
@@ -623,6 +640,72 @@ The ±5 and ±9 points are Wilson 95% half-widths for a rate near 0.7 with n = 3
 | Culverts, fords, dams per cluster | step 1 | negative sampling, Test C |
 | Image date against OSM edit date | step 1, 4 | stale-label filter |
 | Deck lean on true-deck sources (NL, FR) | before using them | whether national boxes need shifting |
+
+---
+
+## 7. Source samples, 2026-12-02 [M unless marked]
+
+Small samples of four candidate training sources, to train outside OAM and test on OAM. Chips are 640 × 640 px at **0.3 m
+on the ground** (0.3 / cos(lat) EPSG:3857 units per pixel, as `bd_hot.tiles` computes GSD). Write-ups, scripts and contact
+sheets: `research/experiments/source_samples/<source>/STATUS.md`; data and download logs: `F:\HOTOSM\Bridges\samples\<source>\`
+(each with its own `DOWNLOADS.md`). Label checks are by eye on the overlays.
+
+| Source | Labels (what red shows) | Sample | By eye | Downloaded |
+|---|---|---|---|---|
+| Netherlands: PDOK 2026 ortho 8 cm + BGT `overbruggingsdeel` | surveyed deck polygons (merged parts) | 3 areas, 60 chips, 113 structures | 35/60 visible and aligned, 16 hidden or ambiguous, 9 not a crossing (jetties, gangway, supports) | 53 MB |
+| French overseas: BD ORTHO 20 cm + BD TOPO 'Pont' | Martinique: deck polygons; Mayotte: lines only | Mayotte 36, Martinique 24 chips | Martinique decks ≥ 15 m: 15/18 visible, 3 plausible; Mayotte lines < 15 m: 0/17 visible | 34 MB |
+| Puerto Rico: NOAA 2019 mosaic 25 cm + OSM + NBI 2025 | OSM lines boxed with the E1 rule (no deck labels) | 27 chips, 54 labels | 44/54 (81 %) on a visible deck | 75 MB |
+| GLH-Bridge (pretraining only) | hand-drawn oriented boxes | 2 label files + 22 val images (first 400 MB of the archive) | tight, abutment to abutment, one box per deck | 400 MB |
+
+**Netherlands** [V licence, M counts]
+
+- Imagery WMS `service.pdok.nl/hwh/luchtfotorgb/wms/v1_0`, layer `2026_orthoHR` (8 cm, 5 cm in places, flown 2026-01 to
+  2026-06), CC-BY 4.0, attribution "Beeldmateriaal.nl". Not a true ortho; on one A2 viaduct the deck polygon fits within
+  about 0.4 m in both the 2025 and 2026 flights.
+- **BGT licence resolved: CC-BY 4.0**, attribution "Kadaster, Basisregistratie Grootschalige Topografie (BGT)" (NGR records
+  of the dataset and the API service). Only the API landing page links CC0.
+- API moved to `https://api.pdok.nl/kadaster/bgt/ogc/v1`. It returns **historic versions**: keep rows with empty
+  `eind_registratie` (188 of 478 were current). `type_overbruggingsdeel` is mostly `waardeOnbekend` in the countryside, so
+  keep `dek` + unknown and drop `landhoofd`, `pijler`, `sloof`, `pyloon`, height level ≤ 0 and parts mostly under a higher
+  deck; jetties need a water-side test [?].
+- Structure length p10/p50/p90 4.8 / 10.1 / 45.5 m, width 1.2 / 2.4 / 11.3 m (160 structures). Only 59 % have an OSM bridge
+  within 3 m (22 of 58 under 8 m): BGT adds the small decks OSM lacks.
+
+**French overseas** [V licence and spec, M counts]
+
+- Etalab 2.0 ("Licence Ouverte"), attribution IGN. BD ORTHO vintages (IGN list of 2026-11-25): Mayotte 2023, Martinique
+  2025, Guadeloupe 2024, Réunion 2025, Guyane 2021 (**correction** to the 2022 vintages in earlier notes). WMS-R layer
+  `ORTHOIMAGERY.ORTHOPHOTOS`; WFS `BDTOPO_V3:*` (v3.5, 2026-09-15).
+- BD TOPO 3.5: 'Pont' **lines** follow the carriageway axis and have no width (only the road's `largeur_de_chaussee`);
+  'Pont' **deck polygons** exist only for bridges carrying several ways, parapet to parapet.
+- Deck polygons / bridge lines: Mayotte 2 / 384, Martinique 77 / 1,760, Guadeloupe 51 / 975, Réunion 223 / 2,570, Guyane
+  6 / 511. LiDAR HD tiles: Guadeloupe 2,006, Réunion 2,665, others 0.
+- Verdict: **Mayotte is not a deck source** (2 polygons, both invisible; 16 of 17 lines under 15 m show nothing). Martinique
+  (and probably Réunion, not sampled) decks are good labels, edges within 1-2 m, but single-road bridges in the same images
+  have no deck polygon, so they would be unlabelled positives.
+
+**Puerto Rico** [M unless marked]
+
+- Imagery NOAA 2019 NGS 4-band mosaic (InPort 72657), 0.25 m, COGs over open HTTPS, "Access Constraints: None", NOAA work
+  so public domain [I]. It covers **a coastal strip only**: 292 of 3,176 bd_hot-selected OSM bridge ways. The island-wide
+  2010 30 cm services were unreachable.
+- NBI 2025 `PR25.txt`: 2,434 records, 347 culverts; deck width p10/50/90 6.3 / 12.4 / 28.5 m. Licence: no text on FHWA
+  pages; data.gov says CC0 with "otherRestrictions" [?].
+- NBI ↔ OSM join: 1,107 of 2,082 non-culverts matched; point to way p50 2.6 m. **E1 width rule vs NBI deck width on 918
+  single-way decks: median −0.1 m, median absolute difference 2.15 m** (motorway 0.5, secondary 3.9): the rule holds on an
+  unseen tropical region. 38 NBI culverts (11 %) are OSM bridge ways.
+- Issues: duplicate boxes (outline plus ways it does not absorb), one curved outline boxed 110 m wide, missing parallel decks.
+
+**GLH-Bridge** [M unless marked]
+
+- Labels `labelTxt/{t,v}-N.txt`, DOTA layout without header: `x1 y1 … x4 y4 bridge difficult`; no GSD, source or geo
+  field. Train 3,613 images / 34,609 bridges, val 1,194 / 12,453; long side p50 52 px; 48 % of boxes ≤ 50 px long.
+- Images: square RGB 2,048²-16,384²; all named `.png` but 17 of 22 are JPEG; real PNGs padded with a 48 px black border;
+  **no georeference** (no EXIF, tags or world files). Pretraining only, in pixel space.
+
+**Reading** [P]: the Netherlands (all decks) and Martinique/Réunion (multi-way decks) give independent deck labels; Puerto Rico
+gives OSM labels on clean imagery plus a check of the width rule; GLH-Bridge gives clean pretraining boxes. None reaches
+Global South drone scenes; testing stays on OAM.
 
 ---
 

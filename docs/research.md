@@ -2,9 +2,12 @@
 
 Research for `bd-hot` (the helper library) and its future `fAIr-models` pack. It covers the model, data, preprocessing, decoding,
 merging, training, and the evaluation, including bridge versions of APLS and TOPO (bd-hot's own, apls_topo.md). bd-hot is a
-standalone repository. Research only: no code is written yet. Written 2026-11-25; **updated 2026-11-26 with section 0**, which
-summarises eight detailed documents, records the user's decisions of 2026-11-26 and corrects sections 1-16.
-Where section 0 or a detailed document disagrees with sections 1-16, section 0 and the detailed document win.
+standalone repository. Written 2026-11-25; **updated 2026-11-26 with section 0**, which summarises eight detailed documents,
+records the user's decisions of 2026-11-26 and corrects sections 1-16. **Updated 2026-11-30 with section 0.7: the measured
+results of E1-E6 and the final test (run 2026-11-27)**, which settle most values that sections 0.2, 12 and 14 left to an
+experiment. The library itself was built on 2026-11-26/27 (`progress.md` section 4b).
+Where section 0 or a detailed document disagrees with sections 1-16, section 0 and the detailed document win; where section
+0.7 disagrees with an earlier part of section 0, section 0.7 wins.
 
 Every claim carries a tag:
 
@@ -15,7 +18,7 @@ Every claim carries a tag:
 
 | Section | Content |
 |---|---|
-| **0** | **Status on 2026-11-26: detailed documents, current recommendation, corrections, review points, experiment order, decisions** |
+| **0** | **Status: detailed documents, current recommendation, corrections, review points, experiment order, decisions; 0.7 = experiment results (E1-E6, final test) and conclusion** |
 | 1 | Summary and recommendation |
 | 2 | What fAIr imposes |
 | 3 | Bridges in OSM, and how labels are made from them |
@@ -56,19 +59,19 @@ Every claim carries a tag:
 |---|---|---|
 | Task | `object-detection`, one class named exactly `bridge` (Ultralytics' `cls_remap` then copies DOTA's bridge class weights) | models.md |
 | Output | GeoJSON `Polygon` (four corners) with `class` (1) and `confidence`; **no `label`** (removed upstream). No `length_m` / `width_m` / `bearing_deg` at first (D4, decided); revisit after E1/E6, and then only declared and only when the axis is reliable | postprocessing.md, fair_compliance.md |
-| Model | **YOLO26s-obb** from the DOTAv1 checkpoint (D2, decided): no DFL, so no 240/480/959 px reach limit for long boxes. YOLO11s-obb as the comparison. Confirm on E3/E4 bridge numbers, not on DOTA mAP | models.md |
-| Freezing | `freeze=11` freezes the whole backbone (layers 0-10) for YOLO11 and YOLO26; spd-hot's 10 leaves C2PSA trainable. Compare frozen, partial and full | models.md |
+| Model | **YOLO26s-obb** from the DOTAv1 checkpoint (D2, **confirmed by E4**: fine-tuned YOLO11s dev F1 0.436 vs YOLO26s 0.476 at the same settings): no DFL, so no 240/480/959 px reach limit for long boxes | models.md, 0.7 |
+| Freezing | `freeze=11` freezes the whole backbone (layers 0-10) for YOLO11 and YOLO26. **Measured (E4/E5)**: all layers trainable gave the best dev F1 (0.508 vs 0.476/0.495 frozen) and the only clear map50 gain; freezing does not prevent forgetting (DOTA bridge AP50 0.11 frozen vs 0.05 unfrozen, from 0.55). The library default is still frozen: user decision (0.7.9) | models.md, 0.7 |
 | Chips | JPEG files named `.tif`, georeferenced only by a `.tif.aux.xml` sidecar in EPSG:4326. Compute the georeference from `OAM-x-y-z` in EPSG:3857 (matches the sidecars to 7e-10 px) | preprocessing.md |
 | Mosaic | Resize every chip of a zoom to the same integer `n = round(256·f)` px and paste it at its tile index (not `rasterio.merge`, which leaves seam rows in EPSG:4326). Byte-identical to resizing the whole mosaic; GSD error ≤ 0.5/n, recorded in the affine | preprocessing.md |
 | Resize | Pillow `BOX` for shrinking (D12, decided after measuring: not equivalent to `cv2.INTER_AREA`, and no OpenCV in the serving image); enlarging with Pillow `BICUBIC` in two explicit 1-D passes (measured: closer to imagery recorded at the model GSD than bilinear in 8 of 8 real cases; preprocessing.md 4.1); one function for training and serving. Training windows written at S × S and trained with `imgsz=S`, so Ultralytics does not resize again | preprocessing.md |
-| Windows | `S` is read from the ONNX input; overlap from measured bridge lengths (1024 px at 0.45 m with 256 px overlap keeps every bridge up to 100 m whole: 9 windows/km²) | preprocessing.md |
+| Windows | `S` is read from the ONNX input; overlap from measured bridge lengths. **Measured (E3/E4/E6)**: `model_gsd_m` **0.3 m**, `S` **640**, overlap **S/4 = 160 px**; S/2 gave +0.01 F1 for twice the windows. The library default `model_gsd_m` is still 0.45 (to change, 0.7.9) | preprocessing.md, 0.7 |
 | ONNX | `nms=None` for both families: `images [B,3,S,S]` → `output0 [B,4+nc+1,N]`, opset 18, standard ops, ONNX = PyTorch within 6e-5 px. `nms=True` rejected (fixed thresholds) | inference.md |
-| Decoding | Accept the 15-class DOTA output (bridge = class 8) and the 1-class output. Confidence filter, **top-1,000 candidate cap**, canonical form (`w` long side; Ultralytics never calls `regularize_rboxes`), ProbIoU Fast-NMS within a window, NMS IoU default **0.7** (sweep) | postprocessing.md, inference.md |
-| Merging | An agglomerative fragment join on an axis fitted to piece centres **first**, then **greedy** ProbIoU NMS at 0.3 across windows on the joined boxes (built order, measured: NMS first deleted overlapping pieces of long bridges, a 400 m bridge kept a median 0.83 of its length; join first keeps 0.98-1.00 at the 5th percentile; Fast-NMS drops the far piece of a chain). The join uses a width-ratio test, a near-square waiver and optionally an edge rule (91% → 98% correct on synthetic cases). Never `oriented_envelope` of the union (a 10 m deck became 13-17 m). Flag joins across missing tiles | postprocessing.md |
+| Decoding | Accept the 15-class DOTA output (bridge = class 8) and the 1-class output. Confidence filter, **top-1,000 candidate cap**, canonical form (`w` long side; Ultralytics never calls `regularize_rboxes`), ProbIoU Fast-NMS within a window, NMS IoU default **0.7** (sweep). **`confidence_threshold` 0.25 measured (E4)** for the fine-tuned model (dev F1 0.504 / 0.508 / 0.502 at 0.2 / 0.25 / 0.3); the zero-shot DOTA model needs 0.01; footbridges score below 0.25 | postprocessing.md, inference.md, 0.7 |
+| Merging | An agglomerative fragment join on an axis fitted to piece centres **first**, then **greedy** ProbIoU NMS at 0.3 across windows on the joined boxes (built order, measured: NMS first deleted overlapping pieces of long bridges, a 400 m bridge kept a median 0.83 of its length; join first keeps 0.98-1.00 at the 5th percentile; Fast-NMS drops the far piece of a chain). The join uses a width-ratio test, a near-square waiver and optionally an edge rule (91% → 98% correct on synthetic cases). Never `oriented_envelope` of the union (a 10 m deck became 13-17 m). Flag joins across missing tiles. **E6 on real predictions**: no merge F1 0.374, NMS only 0.503, join + NMS 0.508 (dev); the merge grid is flat, so the defaults (12°, 4 m, 15 m) stay | postprocessing.md, 0.7 |
 | Distances | EPSG:3857 metres × cos(latitude) for thresholds (angles within 0.19°, lengths within 0.67%); published lengths from `pyproj.Geod` | postprocessing.md |
 | Augmentation | mosaic 0, degrees 180, flipud 0.5, fliplr 0.5, scale 0.1, translate 0.1, `close_mosaic` explicit; offline downsample-upsample and JPEG degradation for coarse zooms. Only `degrees` and `mosaic` exposed to fAIr users. Ultralytics ≥ 8.4.118 (fAIr pins 8.4.124) | augmentation.md |
-| Labels | fAIr datasets built from OSM carry bridge **lines**; bd-hot turns lines into boxes. Fit the width rule, with its uncertainty, on real decks (US NBI item 52, Dutch BGT decks, French LiDAR HD class 17 / FRACTAL). Use outlines where they exist | datasets.md |
-| Training | Bridge-aware window sampling as a fourth cut-bridge policy; AdamW learning-rate sweep 1e-4 / 1e-3 / 1e-2 (spd-hot's 0.01 is high for fine-tuning); split by AOI with a buffer before cutting windows | augmentation.md, section 0.4 |
+| Labels | fAIr datasets built from OSM carry bridge **lines**; bd-hot turns lines into boxes. **Width rule fitted (E1, in the library)**: per-class deck widths from 1,161 US NBI / Dutch BGT decks, `lanes` ≥ 3 raises it, a `width` tag + 1 m wins (held-out median error 1.79 m vs 2.51 m for the old 4/10 m rule). Use outlines where they exist. All OSM bridge ways stay positive (greying ways < 10 m did not help, E4 r04) | datasets.md, 0.7 |
+| Training | **Measured (E4)**: YOLO26s, all layers trainable, 10 epochs, batch 16, AdamW 1e-3, degrees 180, mosaic 0, empty-window ratio 1/3; more epochs, more empty windows and the "ignore short ways" policy gave nothing. Not run: learning-rate sweep, clip vs grey cut policy, augmentation variants, COCO start | augmentation.md, 0.7 |
 | Metrics | Detector: `map50` (ProbIoU, Ultralytics-comparable) and polygon AP50 reported separately. Cartographic, **on merged AOI predictions**: axis-matched P/R/F1 (both box axes tried), completeness and excess, axis line F1. Network: crossing connectivity recall/precision (headline), bridge-macro APLS, Bridge-TOPO (endpoint), end-to-end Δ with a layer-aware reference | apls_topo.md |
 | Serving | Live requests are 5 × 5 tiles at zoom 18-20 (1-9 windows, 1-4 s); timeouts 300 s; batch requests need a streaming `predict_session`; guards on mosaic size, windows and time; `onnxruntime < 1.29`; the parser accepts `iou_threshold` and `min_class_value` (sent by the CI smoke test) | inference.md |
 
@@ -143,27 +146,27 @@ for fAIr, which has no road input and outputs polygons).
 
 ### 0.5 Experiment order (replaces section 14's order)
 
-| Step | Experiments | Output |
-|---|---|---|
-| 1 | Data feasibility and permissions: AOI inventory, OAM licences, bridge counts per AOI | approved data list |
-| 2 | E1 + E2: OSM bridge geometry (lengths, widths from real decks, curvature, width > length share) and OSM-OAM offset at bridges | width rule, `min_length_m`, tolerances |
-| 3 | E3: zero-shot DOTA YOLO11s/YOLO26s (class 8) at 0.2 / 0.3 / 0.45 / 0.6 m | baseline, model resolution, `S` |
-| 4 | E7 + E8: metric validation on synthetic and real cases (done in prototype, apls_topo.md) and ONNX parity | trusted scorer and decoder |
-| 5 | E4: fine-tuning (model, freezing, learning rate, cut-bridge policy, augmentation, empty-window ratio) + confidence sweep | model and defaults |
-| 6 | E5: forgetting check on DOTA bridges | retained skill |
-| 7 | E6: merging ablation on real predictions | merge defaults |
-| 8 | Final test on frozen settings and unseen AOIs | final numbers |
-| 9 | E9: fAIr pack and the validation ladder | PR candidate |
+| Step | Experiments | Output | State (2026-11-27, section 0.7) |
+|---|---|---|---|
+| 1 | Data feasibility and permissions: AOI inventory, OAM licences, bridge counts per AOI | approved data list | **Done** (data build: 27 clusters used, 12 excluded, 63,218 chips) |
+| 2 | E1 + E2: OSM bridge geometry (lengths, widths from real decks, curvature, width > length share) and OSM-OAM offset at bridges | width rule, `min_length_m`, tolerances | **Done**, in the library |
+| 3 | E3: zero-shot DOTA YOLO11s/YOLO26s (class 8) at 0.2 / 0.3 / 0.45 / 0.6 m | baseline, model resolution, `S` | **Done**: 0.3 m, 640 |
+| 4 | E7 + E8: metric validation on synthetic and real cases (done in prototype, apls_topo.md) and ONNX parity | trusted scorer and decoder | **Done** (E8 parity on r01 only) |
+| 5 | E4: fine-tuning (model, freezing, learning rate, cut-bridge policy, augmentation, empty-window ratio) + confidence sweep | model and defaults | **Done** (9 runs; lr, cut policy, augmentation not run) |
+| 6 | E5: forgetting check on DOTA bridges | retained skill | **Done**: strong forgetting |
+| 7 | E6: merging ablation on real predictions | merge defaults | **Done**: defaults kept |
+| 8 | Final test on frozen settings and unseen AOIs | final numbers | **Done**: Test A F1 0.408 |
+| 9 | E9: fAIr pack and the validation ladder | PR candidate | Not started |
 
 ### 0.6 Decisions (user, 2026-11-26)
 
 | # | Decision | Status |
 |---|---|---|
 | D1 | Licence the pack's STAC declares | **Decided**: `other`, with two `rel: license` links: Ultralytics AGPL-3.0 for the weights, plus the data terms. Precedent: `dinov3_damage` on fAIr-models `develop` |
-| D2 | YOLO26s vs YOLO11s | **Decided**: YOLO26s-obb preferred; confirm with E3/E4 |
+| D2 | YOLO26s vs YOLO11s | **Decided and confirmed by E4 (2026-11-27)**: YOLO26s-obb (fine-tuned dev F1 0.476 vs 0.436 for YOLO11s; zero-shot the two were within noise) |
 | D3 | Mosaic windows | Settled: yes |
-| D4 | Optional properties | **Decided**: start without `length_m`, `width_m`, `bearing_deg`; revisit after E1/E6 (then declared, axis-reliable only) |
-| D5 | Labels | Settled: lines → boxes with a fitted width rule; outlines where present |
+| D4 | Optional properties | **Decided**: start without `length_m`, `width_m`, `bearing_deg`. Recommendation after E1/E6 [P]: keep them out, since long bridges are mostly missed or split (13/31 long bridges found on Test A) and the axis is not reliable enough to publish |
+| D5 | Labels | Settled: lines → boxes with the E1 width rule (in the library); outlines where present; every OSM bridge way positive |
 | D6 | One class | Settled |
 | D7 | Where APLS/TOPO lives | **Decided**: implemented standalone in bd-hot (`bd_hot.evaluate_network` and its modules, `eval` extra), specified in apls_topo.md; no external scoring package |
 | D8 | GPU memory and time limits | Open: awaiting the real numbers |
@@ -171,6 +174,201 @@ for fAIr, which has no road input and outputs polygons).
 | D10 | Downloads to settle open counts | **Done** for GLH-Bridge labels (commit `0fbe6f9`): train 3,613 images / 34,609 bridges, val 1,194 / 12,453; box statistics in 0.3 (row 4.1) [M]. FLAIR-HUB footprints: **skipped** |
 | D11 | Serving limits (memory, timeout, largest bbox) | Open: to ask the platform team |
 | D12 | Resize library in serving | **Done and decided**: Pillow `BOX` and `cv2.INTER_AREA` are **not** equivalent except at factors 1/2 and 1/4 (mean absolute difference 0.9-6.1 grey levels, max up to 122 at other factors; 15 Freetown chips and a synthetic thin-bar chip). Each is self-consistent (per-chip resize = whole-mosaic resize, max difference 0). Use Pillow `BOX` for shrinking in both training-window writing and serving; no OpenCV in the serving image [M] (scratchpad `resize_box_vs_area/box_vs_area.py`) |
+
+### 0.7 Experiment results (run 2026-11-27, recorded 2026-11-30) [M]
+
+Every number here was measured; the full record (scripts, logs, JSON, overlays) is in `research/experiments/<E>/STATUS.md`
+(git-ignored; `research/data` is a junction to `F:\HOTOSM\Bridges\bd-hot-data`). Training ran on a local RTX 4060 Laptop
+(8 GB) with Ultralytics 8.4.202 and torch cu126; evaluation ran the real serving path (ONNX on CPU, `predict_session` →
+`postprocess_outputs`). Scorer: the cartographic level of `bd_hot.evaluate` on merged AOI predictions (axis match on both box
+axes, angle ≤ 20°, offset ≤ max(5 m, half the deck), overlap ≥ 0.5 of the shorter), against raw OSM bridge ways clipped to
+the imagery, with 95 % Wilson intervals. "F1 ≥ 10 m" scores only ways of at least 10 m.
+
+#### 0.7.1 E1: OSM bridge geometry and the width rule
+
+- Width table per OSM class fitted on **1,161 single-way decks** (US NBI 730, Dutch BGT 431). Held-out median absolute error
+  **1.79 m** against 2.51 m for the old 4 m / 10 m rule (p90 5.4 vs 6.8 m).
+- A `width` tag sits about 1 m below the deck, so the rule uses tag + 1 m (up to 40 m). `lanes` ≥ 3 on a road raises the width
+  (3 lanes 17.6 m, 4 lanes 23.0 m). In the library as `dataset.DECK_WIDTH_BY_CLASS_M` / `DECK_WIDTH_BY_LANES_M`.
+- Caveat: Global South carriageway tags are 30-40 % narrower than the US/NL table, so the table may be too wide there
+  (unvalidated).
+- Bridges wider than long: 7.6 % (NBI), 12 % (NL), 16 % (pilot), so both box axes must be tried in matching.
+- Pilot lengths (2,387 ways in 9 Global South AOIs): median 8.4 m, p90 40 m, **55 % under 10 m**. At 0.45 m, 45 % of footbridge
+  boxes would be under 5 px wide, which favours 0.3 m.
+- 20-51 % of decks carry more than one OSM way (dual carriageways, sidewalks): a clustering step is still missing.
+- 44.6 % of NBI culverts with a deck width are mapped as bridges in OSM: culverts are label noise, not only confusers.
+- Adopted in the library: `min_length_m` 4.0; length bins (5, 10, 20, 50, 100) m.
+
+#### 0.7.2 E2: OSM-to-imagery offset at bridges
+
+- 201 OSM bridge ways in 8 AOIs, all checked by eye. Only **39 % show a distinct deck**; **46 % show no bridge at all**
+  (mostly drain crossings under 10 m); 2 % stale; 9 % blurred.
+- Where a deck is visible: lateral offset median 1.0 m, p95 3.3 m (mean distance over the span p95 4.6 m); angle p95 8.6°;
+  OSM ways are about 15 % longer than the deck; no per-image shift.
+- Adopted in the library: `match_offset_m` 4 → 5 m, angle 20° kept, network `snap_m` / `tolerance_m` 4 → 5 m; no offset
+  correction of labels.
+
+#### 0.7.3 Data build
+
+- OAM catalogue crawl of 22,176 items, grouped into aerial clusters (GSD ≤ 0.30 m, eligible licence); bridge counts per
+  cluster from Overpass; chips from the OAM raster API at zoom 19 in the fAIr layout (`OAM-x-y-19.tif` + `.aux.xml`), labels
+  = OSM bridge ways and `man_made=bridge` outlines, plus negatives (culvert, ford, pier, weir, dam) for the confuser test.
+- **63,218 chips, 1.76 GB**, split by cluster (never by window):
+
+  | Split | Clusters | Use |
+  |---|---|---|
+  | Fine-tune | 17 (Africa 5, Asia 6, Latin America 6) | training and Ultralytics validation (spatial blocks) |
+  | Dev | Dar es Salaam (TZ), Banjarbaru (ID); 182 references | every model and threshold choice |
+  | Test A | Freetown (SL), Kampala (UG), Montevideo (UY), Quezon (PH), Bhaktapur (NP); 512 references | final number, frozen settings |
+  | Test B | Cox's Bazar (BD), footbridges; 581 references | footbridge stress test |
+  | Test C | Port-au-Prince (HT), Aquitania (CO); 407 references | confusers and false alarms per km² |
+
+- 12 clusters were excluded by an automatic imagery check (saturated rendering, blurry non-ortho photos). The OAM raster API
+  returns flat no-data tiles that the library still reads as imagery (open item).
+
+#### 0.7.4 E3: zero-shot baseline (DOTA checkpoints, class 8, no fine-tuning)
+
+- Dev, 8 configurations (YOLO26s / YOLO11s × 0.2 / 0.3 / 0.45 / 0.6 m, S 640): best F1 **0.27-0.32**, always at confidence
+  0.01-0.02, recall 0.19-0.23. GSD, model and S (1024 tried at 0.3 m) differ only inside the intervals.
+- Test A: YOLO11s 0.214, YOLO26s 0.178 (≥ 10 m: 0.27). Test B footbridges: 0.06-0.10. Test C: 0.15-0.20 (Aquitania).
+- CPU cost per km² (single process): 7.1-7.3 s at 0.2 m, 3.6-3.9 s at 0.3 m, 2.1-2.2 s at 0.45 m, 1.5-1.6 s at 0.6 m.
+- A 330 m Freetown road bridge was found by no configuration, even at confidence 0.05.
+- Chosen start for fine-tuning: **`model_gsd_m` 0.3 m, S 640** (matches E1's footbridge widths; cheapest of the fine options).
+
+#### 0.7.5 E4: fine-tuning
+
+Setup for every run: S 640, 0.3 m, the 17 fine-tune clusters pooled (3,353 training windows, 3,567 validation windows),
+library defaults unless stated (batch 16, AdamW 1e-3, patience 3, degrees 180, mosaic 0, empty-window ratio 1/3, cut policy
+grey). Dev = Dar es Salaam + Banjarbaru pooled; P, R, F1 at each run's best confidence; map50 = mean of the two clusters.
+
+| Run | Setup | Epochs (best) | Train min | Peak GPU | P | R [95 %] | F1 (conf) | F1 ≥ 10 m | line F1 | map50 | DOTA bridge AP50 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| zero-shot | DOTA YOLO26s, class 8 | – | – | – | 0.549 | 0.214 [0.16-0.28] | 0.308 (0.01) | 0.360 | 0.224 | 0.045 | 0.554 |
+| r01 | YOLO26s, backbone frozen | 10 (10) | 21.1 | 3.1 GB | 0.574 | 0.407 [0.34-0.48] | 0.476 (0.25) | 0.492 | 0.320 | 0.221 | 0.112 |
+| r02 | YOLO11s, frozen | 10 (7) | 22.1 | 2.3 GB | 0.486 | 0.396 [0.33-0.47] | 0.436 (0.25) | 0.457 | 0.298 | 0.151 | 0.107 |
+| r03 | r01, 25 epochs, patience 6 | 18 (12) | 26.2 | 3.1 GB | 0.596 | 0.374 [0.31-0.45] | 0.459 (0.3) | 0.491 | 0.339 | 0.193 | 0.047 |
+| r04 | r03 + ways < 10 m greyed as ignore | 25 (25) | 27.3 | 3.1 GB | 0.586 | 0.374 [0.31-0.45] | 0.456 (0.35) | 0.473 | 0.332 | 0.199 | 0.028 |
+| **r05** | **YOLO26s, all layers trainable** | 10 (10) | 14.2 | 5.3 GB | 0.624 | 0.429 [0.36-0.50] | **0.508 (0.25)** | **0.565** | **0.401** | **0.250** | 0.052 |
+| r06 | r01 with seed 1 | 10 (10) | 14.8 | 3.2 GB | 0.661 | 0.396 [0.33-0.47] | 0.495 (0.25) | 0.525 | 0.349 | 0.209 | 0.091 |
+| r07 | r05, 20 epochs | 20 (16) | 29.1 | 5.3 GB | 0.579 | 0.445 [0.37-0.52] | 0.503 (0.2) | 0.556 | 0.388 | 0.224 | 0.037 |
+| r08 | r05 on 9 of 17 clusters | 10 (10) | 22.3 | 5.2 GB | 0.576 | 0.418 [0.35-0.49] | 0.484 (0.2) | 0.517 | 0.360 | 0.223 | 0.036 |
+| r09 | r05, empty-window ratio 1 | 10 (10) | 32.6 | 5.3 GB | 0.622 | 0.407 [0.34-0.48] | 0.492 (0.2) | 0.533 | 0.357 | 0.205 | 0.027 |
+
+Train minutes include about 10 minutes of window writing where a run wrote its own windows.
+
+- **Fine-tuning works**: dev F1 0.31 → 0.46-0.51; recall doubles (0.21 → 0.37-0.45).
+- **Noise**: r01 and r06 differ only by seed and move F1 by ±0.02; with 182 references, gaps under about 0.03 are noise.
+- **Inside the noise, so not adopted**: YOLO11s (D2 stays YOLO26s); more epochs (r03, r07); greying ways < 10 m (r04, also on
+  ways ≥ 10 m); more empty windows (r09). Half the data (r08) is 0.024 lower, so more data helps only slightly.
+- **Unfreezing (r05) is the best point** and the only change that also lifts Dar map50 (0.207 vs 0.129 for both frozen
+  seeds). It trains faster per run (14 min) and still fits 8 GB at batch 16.
+- **Chosen: r05** (YOLO26s-obb, `freeze_layers` 0, 10 epochs, other defaults) at **confidence 0.25**; dev F1 is flat around
+  it (0.504 / 0.508 / 0.502 at 0.2 / 0.25 / 0.3). The model is under-confident: almost no box scores above 0.5.
+- **Training finishes cleanly**: no `bd_hot_*` folder left in the temporary directory after any run. Two trainings at once on
+  Windows crashed a DataLoader worker: run one at a time.
+- **ONNX parity (E8, r01)**: the bd-hot ONNX path on CPU reproduced 19/19 boxes of Ultralytics' `.pt` predict on 15 Dar
+  windows (ProbIoU > 0.9), plus one at the threshold edge; largest score difference 0.0011. Not repeated on r05 (same export).
+- **Failure overlays**: false positives are embankments between ponds or paddies, roads over drains that OSM maps as culverts,
+  and real canal crossings that OSM does not map (so precision is probably under-estimated); misses are decks that cannot be
+  seen, footbridge ways over drains, a wide dual-carriageway river bridge and motorway overpasses.
+
+#### 0.7.6 E5: forgetting on DOTA bridges
+
+DOTAv1 val (458 images → 5,297 tiles of 1024 px with 200 px overlap, 785 bridges), bridge AP50 from
+`bd_hot.evaluate.detector_metrics` (ProbIoU, confidence 0.01).
+
+| Model | Size | Bridge AP50 |
+|---|---|---|
+| YOLO26s-obb DOTA (class 8) | 1024 / 640 | 0.600 / 0.554 |
+| YOLO11s-obb DOTA (class 8) | 1024 / 640 | 0.609 / 0.590 |
+| r01 frozen, 10 epochs | 640 / 1024 | 0.112 / 0.181 |
+| r06 frozen, seed 1 | 640 | 0.091 |
+| r02 YOLO11s frozen | 640 | 0.107 |
+| r03 / r04 frozen, 18 / 25 epochs | 640 | 0.047 / 0.028 |
+| **r05 (chosen) unfrozen, 10 epochs** | 640 / 1024 | **0.052 / 0.104** |
+| r07 unfrozen, 20 epochs | 640 | 0.037 |
+
+- The chosen model loses **83-91 %** of its DOTA bridge skill. A frozen backbone keeps only about 20 %; forgetting grows with
+  epochs. The fine-tuned model is a specialist for 0.3 m OAM drone and aerial imagery.
+- Caveats: DOTA tiles were fed at their own resolution (not resampled to 0.3 m); the fine-tuned model sees only bridge vs
+  background and fires 50-90k boxes at confidence 0.01 (the base model 2.5-3k).
+- Freezing is therefore not a protection against forgetting here; the frozen-default lesson from td-hot/spd-hot does not
+  carry over.
+
+#### 0.7.7 E6: merging on real predictions (r05 at 0.25)
+
+| Set | Overlap | No merge | NMS only | Join + NMS (default) | Long bridges found |
+|---|---|---|---|---|---|
+| Dev (182 refs, 5 long) | 160 | 0.374 | 0.503 | 0.508 | 2/6 |
+| Dev | 320 | 0.258 | 0.506 | 0.515 | |
+| Test A long-bridge clusters, Freetown + Montevideo (345 refs, 31 ≥ 100 m) | 160 | 0.338 | 0.478 | 0.479 | 13/31 (0.62 fragments per long bridge) |
+| same | 320 | 0.239 | 0.480 | 0.487 | 14/31 |
+
+- Without merging, overlapping windows double-count bridges (dev precision 0.32). NMS fixes that; the join adds precision,
+  line F1 and fewer fragments.
+- The merge grid (angle 8/12/20°, offset 2/4/8 m, gap 5/15/30 m) is flat (F1 0.478-0.480 on Test A); an 8 m offset gives
+  fewer fragments but loses 2 true positives on both sets. **Defaults kept**: overlap S/4 = 160 px, 12°, 4 m, 15 m.
+- Overlap S/2 doubles the windows (Montevideo 2,672 → 5,377) for +0.01 F1 and one more long bridge: not worth it.
+- **Long bridges are a detection problem, not a merging one**: most missed Montevideo long bridges get no prediction at all.
+- Caveat: Test A was used for this check because dev had only 5 long bridges; nothing was tuned on it.
+
+#### 0.7.8 Final test (frozen settings: r05, 0.3 m, S 640, overlap 160, merge defaults, confidence 0.25)
+
+Compared with the zero-shot YOLO26s at its dev-best confidence 0.01, same scorer.
+
+| Set | Refs | r05 P [95 %] | r05 R [95 %] | r05 F1 | r05 F1 ≥ 10 m | Zero-shot F1 (≥ 10 m) |
+|---|---|---|---|---|---|---|
+| **Test A** (5 countries) | 512 | 0.574 [0.52-0.63] | 0.316 [0.28-0.36] | **0.408** | **0.511** | 0.178 (0.272) |
+| Test B, footbridges (Cox's Bazar) | 581 | 0.562 [0.33-0.77] | 0.015 [0.01-0.03] | **0.030** | 0.059 | 0.058 (0.102) |
+| Test C, confusers (Port-au-Prince, Aquitania) | 407 | 0.430 [0.34-0.53] | 0.106 [0.08-0.14] | 0.170 | 0.229 | 0.070 (0.085) |
+
+- **Test A per cluster (F1)**: Montevideo 0.541, Freetown 0.314, Quezon 0.278, Bhaktapur 0.267 (16 refs), Kampala 0.204.
+- **Test A recall by type**: vehicle bridges 145/311 (47 %), outlines 19/29, footways 22/217 (10 %).
+- **Test A recall by length**: < 5 m 1/100, 5-10 m 16/112, 10-20 m 42/114, 20-50 m 70/122, 50-100 m 21/34, ≥ 100 m 12/30.
+- **Test B fails**: 1/462 footways found at 0.25; footbridge scores sit below the threshold. Even the best threshold in
+  hindsight (0.05) gives only F1 0.128. Most footbridge ways over camp drains show no deck at 0.3 m.
+- **Test C false alarms**: 1.26 per km² (Aquitania, 10.3 km²) and 0.84 per km² (Port-au-Prince, 34.5 km²) at 0.25, mostly
+  embankments and road crossings; zero-shot fires 0.10-0.17 per km² because it barely fires at all. Confusers hit at 0.25:
+  culverts 3/20 and 6/282, piers 0/13 and 2/31, fords 0/19 and 0/198, dams and weirs 0.
+- Kampala: false positives are mostly road crossings of drains that OSM maps as culverts (label-policy noise as much as model
+  error); misses are rows of tiny footway "bridges" over drains.
+
+#### 0.7.9 Conclusion
+
+1. **The design works for road and rail bridges.** One YOLO26s-obb, fine-tuned on 17 OAM clusters in about 15 minutes of
+   training (plus about 10 minutes of window writing) on a laptop GPU, more than doubles the zero-shot F1 on unseen countries
+   (Test A 0.178 → 0.408; 0.511 on ways ≥ 10 m) at a precision of about 0.57. It finds about half of vehicle bridges (47 %)
+   and of bridges over 20 m (55 %).
+2. **It does not work for footbridges and drain crossings** (Test B F1 0.03; recall under 5 m: 1 %). At 0.3 m most of them
+   show no deck (E2: 46 % of OSM bridge ways show no bridge at all). This is a limit of the imagery and of the labels, not a
+   threshold choice; it needs its own effort (finer GSD, a footbridge class, or excluding them from the target) and must be
+   stated in the pack's README.
+3. **Long bridges are under-detected** (13/31 at ≥ 100 m on the long-bridge clusters). Merging is not the cause; S 1024
+   after fine-tuning and long-bridge training samples were not tried.
+4. **The fine-tuned model is a specialist**: it forgets DOTA almost completely, and freezing does not prevent it. For fAIr
+   this matters only if users expect the model to work on satellite imagery like DOTA's.
+5. **The library is right as built, with these measured settings**: `model_gsd_m` 0.3, S 640, overlap S/4, NMS 0.7,
+   confidence 0.25, merge 12° / 4 m / 15 m, `min_length_m` 4, the E1 width rule, all OSM bridge ways positive, 10 epochs,
+   batch 16, AdamW 1e-3.
+6. **Library changes still to make** (main session, not done yet):
+   - `PreprocessParams.model_gsd_m` default 0.45 → **0.3** (README, docs and `scripts/export_onnx.py` examples too);
+   - backbone freezing: make all layers trainable the default (`freeze_encoder` false) **or** have the pack pass
+     `freeze_layers=0` — **user decision**, given the forgetting trade-off;
+   - mark `confidence_threshold` 0.25 as measured and document that footbridges need a lower threshold;
+   - scripts: an option for the CUDA onnxruntime provider (now hard-coded CPU);
+   - `evaluate`: recall by bridge type and length bin (done in `research/` only);
+   - detect flat no-data tiles (they count as imagery now); tighten the fragment join across missing tiles (one Test B box
+     spanned a no-data gap); `join_fragments` hits its 1,000-box cap at sweep thresholds 0.01-0.02 (harmless at 0.25);
+   - optional: a per-label "ignore" (`DatasetParams.ignore_shorter_than_m`, default 0) — it did not help in E4 (r04).
+7. **Not measured**: learning-rate sweep, clip vs grey cut policy, augmentation variants, COCO start, S 1024 and 0.2 m after
+   fine-tuning, the deck clustering step (20-51 % of decks carry several ways), the width table in the Global South, ONNX
+   parity on r05, more than one seed per setup (except r01/r06), DOTA forgetting at 0.3 m, the network metrics (APLS/TOPO)
+   on real predictions.
+8. **Open user decisions**: D8 (GPU limits; locally batch 16 needs 3.1 GB frozen and 5.3 GB unfrozen at S 640), D11 (serving
+   limits), the freezing default, and the footbridge scope.
+
+Model files (git-ignored): `research/data/weights/bridges_e4_r05.pt` (21.5 MB) and
+`research/data/weights/onnx/bridges_e4_r05.onnx` (39.2 MB, `model_gsd_m` 0.3 in its metadata); r01-r09 are kept alongside.
 
 ---
 
@@ -457,6 +655,14 @@ Sources: [Oriented R-CNN](https://arxiv.org/abs/2108.05699), [RTMDet](https://ar
 best published bridge AP on DOTA (63.13 and 62.40, multi-scale; section 5.2). But they run on the unmaintained MMRotate stack and
 have no documented ONNX path, so they are not recommended for the pack. RTMDet-R (Apache-2.0) has the same stack problem. Use
 them, if at all, as research comparisons in E4.
+
+**Dropped (user decision, 2026-12-08): LSKNet-S, and with it every two-stage MMRotate model** (Oriented R-CNN, Strip R-CNN,
+PKINet, LEGNet, FAA). Rule: a model that needs something fAIr does not provide is dropped, not even trained for research.
+LSKNet-S is an Oriented R-CNN detector; its RoI head needs `RoIAlignRotated` (and rotated NMS), custom operators that exist
+only in mmcv's CUDA build or MMDeploy's onnxruntime op library. fAIr serves a plain `onnxruntime` session with standard
+operators and no custom-op library, so the model could never be served; it would also need mmcv's compiled ops to train
+(WSL on this machine). Nothing was installed or downloaded for it. RiO-DETRv2 (plain PyTorch, ONNX export, AGPL-3.0) is the
+one challenger kept.
 
 **Licence detail** [V]: Ultralytics says "The AGPL-3.0 License covers the training code and the models produced by that
 training code" ([licence](https://www.ultralytics.com/license)). Their docs say the DOTA restriction applies to the dataset,
@@ -913,27 +1119,29 @@ in `bd-hot/research/` uses the same module.
 ## 12. Parameters [P]
 
 Defaults marked "E·" are measured first, not guessed (section 14). Ranges for training follow the real GPU limits (D8).
+**Measured values (section 0.7, 2026-11-27)** are in the "Measured" column; "library" is what the code does today.
 
 ### Inference (`inference.*`)
 
-| Key | Type | Default | Stage | Purpose |
-|---|---|---|---|---|
-| `confidence_threshold` | float | E4 sweep (`spd-hot` `sweep_confidence`) | decode | keep boxes above this score (compulsory key) |
-| `nms_threshold` | float | 0.5 (Ultralytics predict), E4 | decode | ProbIoU Fast-NMS within a window (YOLO11; unused for YOLO26 NMS-free) |
-| `model_gsd_m` | float | E3/E4 | preprocess | ground size of one model pixel |
-| `window_overlap_px` | int | E6 | preprocess | overlap of windows |
-| `merge_angle_deg`, `merge_gap_m` | float | E6 | map space | joining pieces of one bridge |
-| `min_length_m` | float | E1 | map space | drop tiny boxes (culverts, noise) |
+| Key | Type | Planned source | Measured | Library now | Stage | Purpose |
+|---|---|---|---|---|---|---|
+| `confidence_threshold` | float | E4 sweep | **0.25** (E4, fine-tuned r05; footbridges need lower) | 0.25 | decode | keep boxes above this score (compulsory key) |
+| `nms_threshold` | float | E4 | not swept; 0.7 used throughout | 0.7 | decode | ProbIoU Fast-NMS within a window |
+| `model_gsd_m` | float | E3/E4 | **0.3** (E3, E4) | **0.45 (to change)** | preprocess | ground size of one model pixel |
+| `window_overlap_px` | int | E6 | **S/4 = 160** (E6) | S/4 | preprocess | overlap of windows |
+| `merge_angle_deg`, `merge_offset_m`, `merge_gap_m` | float | E6 | **12° / 4 m / 15 m** (E6, flat grid) | same | map space | joining pieces of one bridge |
+| `min_length_m` | float | E1 | **4.0** (E1) | 4.0 | map space | drop tiny boxes (culverts, noise) |
 
 ### Training (`training.*`)
 
-| Key | Type | Default | Purpose |
-|---|---|---|---|
-| `epochs`, `batch_size`, `learning_rate` | int / int / float | from `spd-hot` (10 / 16 / 0.01 AdamW) as a start; batch depends on `S` and GPU (D8) | compulsory |
-| `optimizer`, `patience`, `cos_lr` | | as `spd-hot` | |
-| `freeze_encoder` | bool | true | forgetting (lesson from td-hot) |
-| `degrees`, `flipud`, `fliplr`, `scale`, `mosaic` | float | E4 | augmentation (rotation matters for aerial) |
-| `val_ratio`, `split_seed` | float / int | 0.2 / 42 | compulsory split keys |
+| Key | Type | Planned default | Measured | Purpose |
+|---|---|---|---|---|
+| `epochs`, `batch_size`, `learning_rate` | int / int / float | 10 / 16 / 0.01 AdamW (`spd-hot`) | **10 / 16 / 1e-3 AdamW** (E4: 18-25 epochs no gain; lr not swept; batch 16 needs 3.1 GB frozen, 5.3 GB unfrozen at S 640) | compulsory |
+| `optimizer`, `patience`, `cos_lr` | | as `spd-hot` | AdamW, patience 3 | |
+| `freeze_encoder` | bool | true | **all layers trainable scored best** (E4 r05) and freezing did not prevent forgetting (E5); library default still true: user decision | forgetting trade-off |
+| `degrees`, `flipud`, `fliplr`, `scale`, `mosaic` | float | E4 | 180 / 0.5 / 0.5 / 0.1 / 0 used, not varied | augmentation (rotation matters for aerial) |
+| `default_width_m` | float | E1 | 10 m fallback; the E1 class / lanes / tag rule comes first | width of a line with no class match |
+| `val_ratio`, `split_seed` | float / int | 0.2 / 42 | unchanged | compulsory split keys |
 
 The parsers tolerate `None` and missing keys, and support the `confidence_threshold` alias, as in the other libraries. Every
 key is declared in the STAC and read by the code.
@@ -999,7 +1207,8 @@ bd-hot/
 ## 14. Experiments, in order (one agent task each)
 
 Each is small enough to hand to one agent. Data and dataset-specific code go in `bd-hot/research/` (git-ignored). Ask before
-downloads.
+downloads. **E1-E6 and E8 ran on 2026-11-27; their results are in section 0.7** (E7 was done in the prototype, apls_topo.md;
+E9 has not started).
 
 | # | Experiment | Output | Skill |
 |---|---|---|---|
@@ -1021,13 +1230,15 @@ downloads.
 | # | Decision | Options | Note |
 |---|---|---|---|
 | D1 | Licence the pack's STAC declares | `AGPL-3.0-only` (Ultralytics' terms for trained models) or `CC-BY-NC-4.0` / `CC-BY-NC-SA-4.0` (the data terms) | **Decided 2026-11-26**: `other` with two `rel: license` links (Ultralytics AGPL-3.0 for the weights, plus the data terms), as `dinov3_damage` on `develop` (section 0.6) |
-| D2 | YOLO11-obb or YOLO26-obb | decide on E3/E4 | **Decided 2026-11-26**: YOLO26s-obb preferred; confirm with E3/E4. YOLO26: NMS-free option, unbounded angle |
+| D2 | YOLO11-obb or YOLO26-obb | decide on E3/E4 | **Decided 2026-11-26, confirmed by E4 2026-11-27**: YOLO26s-obb (fine-tuned dev F1 0.476 vs 0.436). YOLO26: NMS-free option, unbounded angle |
 | D3 | Mosaic windows or per-chip inference | mosaic recommended (section 7) | per-chip fails above zoom 19 |
 | D4 | Feature properties | `confidence`, `class`, `label` only; or also `length_m`, `width_m`, `bearing_deg` | **Decided 2026-11-26**: start without the three; revisit after E1/E6. Each must be declared in `cube:variables` |
-| D5 | Label source and width rule | outlines only; ways + measured width rule; manual | E1 |
-| D6 | One class or sub-types (road, foot, rail) | one class first | |
+| D5 | Label source and width rule | outlines only; ways + measured width rule; manual | **Done (E1)**: ways + the measured width rule, outlines where present |
+| D6 | One class or sub-types (road, foot, rail) | one class first | One class kept; footbridges fail (Test B F1 0.03), so a footbridge class or scope decision is open (0.7.9) |
 | D7 | Where the APLS/TOPO code lives | in bd-hot (`bd_hot.evaluate_network` and its modules, `eval` extra) | **Decided 2026-11-26**: implemented standalone in bd-hot (11.8) |
-| D8 | GPU memory and time limits | the real numbers of the training cluster | Open, awaiting the numbers; sets `S`, batch and epoch ranges |
+| D8 | GPU memory and time limits | the real numbers of the training cluster | Open, awaiting the numbers; sets `S`, batch and epoch ranges. Local reference: S 640, batch 16, 10 epochs = 3.1 GB frozen / 5.3 GB unfrozen, about 15 min plus 10 min window writing on an RTX 4060 8 GB |
+| D13 | Backbone freezing default | frozen (current library) or all layers trainable | Open (2026-11-27): unfrozen scores best on dev, freezing does not prevent forgetting (0.7.5, 0.7.6) |
+| D14 | Footbridge scope | out of scope and documented; finer GSD; separate class | Open (2026-11-27): Test B F1 0.03 (0.7.8) |
 
 ---
 

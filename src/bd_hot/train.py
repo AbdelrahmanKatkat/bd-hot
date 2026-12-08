@@ -7,7 +7,7 @@ One call does the whole training step of a pack, in its own pod (docs/fair_compl
    named exactly ``bridge``, so Ultralytics' ``cls_remap`` starts the class head from the base model's bridge class
    (DOTAv1 class 8; ``nn/tasks.py:383-451``, docs/models.md 1.4);
 3. ``YOLO(base).train(data=..., imgsz=S, task="obb", ...)`` with every training key passed explicitly (``TrainParams``
-   and ``FIXED_TRAIN_ARGS``), the backbone frozen by default (its length read from the checkpoint's YAML: 11 layers for
+   and ``INTERNAL_TRAIN_ARGS``), the backbone frozen by default (its length read from the checkpoint's YAML: 11 layers for
    YOLO11 and YOLO26, docs/models.md 1.3);
 4. the best epoch's checkpoint is read as bytes (``TrainResult.checkpoint``) and every folder this call made (training
    windows, Ultralytics run) is removed, on success and on error.
@@ -48,10 +48,18 @@ EpochCallback = Callable[[int, float, "float | None"], None]
 LOG_LINES_PER_EPOCH = 50  # step lines per epoch, whatever the number of batches (finetune-workflow skill 4)
 RUN_NAME = "bd_hot"
 
+# Internal: not user-tunable and not in the pack's STAC (no key here is a `TrainParams` field; the user's settings are
+# `TrainParams`). They keep OBB labels valid and the training pod offline, bounded in memory and clean.
 # Passed on every run so that a change of Ultralytics' defaults cannot change bd-hot silently (docs/augmentation.md 6.1,
 # recommendation 2). `rect=True` would switch mosaic off (data/dataset.py:337-339); `cls_remap` is what copies the base
 # model's bridge class; `plots=False` writes no images (the font download is handled by `_no_font_download`).
-FIXED_TRAIN_ARGS: dict[str, Any] = {
+# Warm-up: with an explicit optimiser Ultralytics keeps `warmup_bias_lr` 0.1 (`cfg/default.yaml:100`), so every bias and
+# BatchNorm shift starts at 100x an AdamW lr0 of 1e-3; only its `optimizer=auto` path resets it to 0
+# (`engine/trainer.py:1195`). bd-hot always names the optimiser, so it sets 0 itself, and shortens the warm-up from
+# Ultralytics' 3 epochs (30 % of a 10-epoch fine-tune) to 1 (research/surveys/review_all/REVIEW.md, F2).
+INTERNAL_TRAIN_ARGS: dict[str, Any] = {
+    "warmup_epochs": 1.0,
+    "warmup_bias_lr": 0.0,
     "shear": 0.0,
     "perspective": 0.0,
     "copy_paste": 0.0,
@@ -166,7 +174,7 @@ def train_args(
         "device": device,
         "project": str(project),
         "name": RUN_NAME,
-        **FIXED_TRAIN_ARGS,
+        **INTERNAL_TRAIN_ARGS,
     }
 
 

@@ -1,6 +1,7 @@
 # bd-hot progress and handoff
 
-Last updated 2026-11-27. Start here when resuming. `research.md` section 0 is the technical entry point; this file says what
+Last updated 2026-11-30 (E1-E6 and the final test finished 2026-11-27; results in `research.md` section 0.7). Start here when
+resuming. `research.md` section 0 is the technical entry point; this file says what
 is done, what was running when the session ended, and what to do next.
 
 ## 1. Where things are
@@ -21,7 +22,7 @@ committed yet (the repository has no commits).
 | # | Decision | Outcome |
 |---|---|---|
 | D1 | Licence in the pack's STAC | `other` with two `rel: license` links: Ultralytics AGPL-3.0 (weights) and the data terms (precedent: `dinov3_damage` on fAIr-models `develop`) |
-| D2 | Model | YOLO26s-obb preferred; YOLO11s-obb as comparison; confirm in E3/E4 |
+| D2 | Model | YOLO26s-obb; **confirmed by E4** (fine-tuned dev F1 0.476 vs 0.436 for YOLO11s) |
 | D3 | Inference on mosaic windows | Yes |
 | D4 | Extra output properties | None at first (`class`, `confidence` only); revisit `length_m`, `width_m`, `bearing_deg` after E1/E6 |
 | D5 | Labels | OSM bridge lines turned into boxes with a fitted width rule; outlines where present |
@@ -32,6 +33,8 @@ committed yet (the repository has no commits).
 | D10 | GLH-Bridge label download | Done (section 3) |
 | D11 | Serving limits (memory, timeout, largest bbox) | Open: ask the platform team |
 | D12 | Resize library | Done: Pillow BOX for shrinking, in training-window writing and serving; no OpenCV in the serving image (section 3) |
+| D13 | Backbone freezing default | **Open** (2026-11-27): all layers trainable scored best (E4 r05) and freezing does not prevent DOTA forgetting (E5) |
+| D14 | Footbridge scope | **Open** (2026-11-27): Test B footbridges F1 0.03; out of scope and documented, finer GSD, or a class of their own |
 
 Non-commercial licences are acceptable (user, 2026-11-25 and 2026-11-26).
 
@@ -150,7 +153,7 @@ labels, zero-shot baseline). Phase 2 (after phase 1): E4 fine-tuning on the loca
 (Python 3.12, torch cu126, Ultralytics 8.4.202), E5 forgetting on DOTA val, E6 merging on real predictions. Agents never edit
 `src/`; library changes from the results are made by the main session afterwards.
 
-**Data location (user, 2026-11-27):** `research/data` is a directory junction to `F:\HOTOSM\Bridgesd-hot-data` (hard links
+**Data location (user, 2026-11-27):** `research/data` is a directory junction to `F:\HOTOSM\Bridges\bd-hot-data` (hard links
 cannot cross drives; the junction keeps every path unchanged). The E: copy was verified file by file and removed.
 
 **E1 done 2026-11-27** (`research/experiments/E1/`, STATUS.md and `out/proposed_width.json`): width table per OSM class fitted
@@ -181,6 +184,62 @@ bridge type in `evaluate`, flat no-data JPEG tiles count as imagery.
 `MergeParams.min_length_m` 0 -> 4.0; `EvalSettings.match_offset_m` 4 -> 5 m and length bins (5, 10, 20, 50, 100) m; network
 `snap_m` / `tolerance_m` 4 -> 5 m. 509 tests pass, ruff 0.17.3 (workspace `.venv`) clean; docs updated.
 
-**E4-E6 + final test running** (one agent, GPU in sequence): STATUS.md files in `research/experiments/{E4,E5,E6,final}/`.
+**E4-E6 + final test done 2026-11-27 13:50** (one agent, GPU runs in sequence; STATUS.md in
+`research/experiments/{E4,E5,E6,final}/`; full tables in `research.md` 0.7.5-0.7.9). No process left; no `bd_hot_*` folder
+left in the temporary directory; the 9 GB window cache was deleted (rebuildable).
 
-Open inputs from the user: D8 (GPU limits); D11 (serving limits, from the platform team).
+- **E4** (9 runs, S 640, 0.3 m, 17 clusters, dev = Dar + Banjarbaru, 182 refs): fine-tuning lifts dev F1 0.31 → 0.46-0.51;
+  seed noise ±0.02. YOLO11s, more epochs, greying ways < 10 m, more empty windows: no gain. **Chosen r05** = YOLO26s-obb,
+  all layers trainable, 10 epochs, other defaults, **confidence 0.25** (dev P 0.624, R 0.429, F1 0.508; ≥ 10 m 0.565).
+  14 min training, 5.3 GB peak. ONNX parity (r01): 19/19 boxes, max score difference 0.0011.
+- **E5** (DOTAv1 val, 785 bridges): DOTA bridge AP50 0.554 (base, 640) → 0.052 (r05); frozen r01 0.112. Strong forgetting
+  either way; it grows with epochs. DOTAv1.zip downloaded in full (sha256 logged), only val kept (1.2 GB of tiles on F:).
+- **E6** (r05): no merge 0.374 → NMS 0.503 → join + NMS 0.508 (dev); merge grid flat; overlap S/2 +0.01 for 2× windows.
+  Defaults kept (S/4, 12°, 4 m, 15 m). Long bridges: 13/31 found, most missed ones get no prediction (a detection problem).
+- **Final test** (r05 at 0.25 vs zero-shot at 0.01, same scorer): **Test A F1 0.408** (≥ 10 m 0.511) vs 0.178; Test B
+  footbridges **0.030** vs 0.058 (fails); Test C 0.170 vs 0.070, with 0.8-1.3 false alarms per km².
+- Model files: `research/data/weights/bridges_e4_r05.pt` and `research/data/weights/onnx/bridges_e4_r05.onnx`
+  (`model_gsd_m` 0.3 in the metadata); r01-r09 kept alongside.
+
+**Conclusion:** the design works for road and rail bridges (Test A more than doubled; about half of vehicle bridges and of
+bridges over 20 m found, precision about 0.57); it fails on footbridges and drain crossings (no visible deck at 0.3 m); long
+bridges are under-detected; the fine-tuned model is an OAM specialist. Details and the not-measured list: `research.md`
+0.7.9.
+
+**docs updated 2026-11-30:** `research.md` (header, 0.2, 0.5 state column, 0.6 D2/D4/D5, new 0.7, section 12 measured
+values, 14 note, 15 D2/D5/D6/D8, D13, D14) and this file. The topic documents (`models.md`, `preprocessing.md`,
+`inference.md`, `postprocessing.md`, `augmentation.md`) still carry their pre-experiment provisional values; section 0.7
+overrides them.
+
+**HF dataset `AyaHassan/osm-oam-bridges` evaluated 2026-11-30** (`research/experiments/hf_osm_oam_bridges/STATUS.md`;
+41.4 MB of samples downloaded and logged): 2,356 rows, z18 PNG chips (~0.6 m), YOLO-OBB labels from a flat class width
+table plus automatic box shifts of up to 11 m, ODbL labels / CC-BY imagery, 75 countries; 1,288 positives (786 bridges,
+footbridges 9.7 %), 661 hard negatives. **Not used**: after removing overlap and non-RGB (DEM hillshade) chips only ~304
+clean bridges at ≤ 0.3 m source GSD (+9 % on our 3,502); labels graded on 24 random positives: 46 % on a visible deck,
+12.5 % wrong; most shifts ≥ 6 m are false snaps; its test split (Puerto Rico, Russia, 130 bridges) is not a Global South
+test; its widths are not measured decks. **Leakage**: 89 of its chips sit on our dev / Test A / B / C imagery (Dar,
+Montevideo, Bhaktapur, Cox's Bazar, Port-au-Prince, Aquitania), list in `overlap.json`. Kept ideas: "road along river" as a
+hard-negative type. Optional fine-tune test (z19 re-fetch ~94 MB, ~35 min) only if the user asks.
+
+## 6. Next steps (from 2026-11-30)
+
+1. **Library update from E3-E6** (main session; small, offline tests):
+   - `PreprocessParams.model_gsd_m` 0.45 → 0.3, with README, docs and `scripts/export_onnx.py` examples;
+   - backbone freezing default per D13;
+   - `confidence_threshold` 0.25 marked measured; footbridge note;
+   - scripts: CUDA onnxruntime provider option; `evaluate`: recall by type and length bin; detection of flat no-data
+     tiles; stricter fragment join across missing tiles;
+   - then `ruff check`, `ruff format`, `pytest`.
+2. Bring the topic documents' provisional values in line with `research.md` 0.7 (optional, docs only).
+3. Optional experiments if the scope needs them: S 1024 / long-bridge sampling after fine-tuning, learning-rate sweep, clip
+   vs grey cut policy, a second seed for r05, ONNX parity on r05, network metrics (APLS/TOPO) on real predictions, the
+   deck clustering step.
+4. Commit (only when the user asks; about 40 files are staged that no session command staged: review first).
+5. E9: the fAIr pack (`fair_compliance.md` checklist), after D8, D11, D13 and D14.
+6. 2026-12-02: samples of four non-OAM training sources (Netherlands BGT, French overseas BD TOPO, Puerto Rico OSM + NBI,
+   GLH-Bridge) built at 0.3 m ground; results in `datasets.md` section 7, data in `F:\HOTOSM\Bridges\samples\`. Proposed
+   next: train on them and test unchanged on OAM Test A/B/C (not started; needs the user's go-ahead), and hand-check the
+   OAM test references first.
+
+Open inputs from the user: D8 (GPU limits); D11 (serving limits, from the platform team); D13 (freezing default); D14
+(footbridge scope).
