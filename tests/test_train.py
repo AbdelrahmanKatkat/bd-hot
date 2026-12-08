@@ -344,6 +344,15 @@ def test_train_args_are_built_from_the_parsed_keys(tmp_path):
     )
 
 
+def test_internal_train_args_never_replace_a_user_setting(tmp_path, monkeypatch):
+    # INTERNAL_TRAIN_ARGS is spread last in train_args, so a key shared with the user's keys would silently win.
+    monkeypatch.setattr(train_module, "INTERNAL_TRAIN_ARGS", {})
+    user = train_args(
+        parse_train_params(None), data_yaml="data.yaml", imgsz=640, device="0", freeze=0, project=tmp_path
+    )
+    assert not set(user) & set(INTERNAL_TRAIN_ARGS)
+
+
 # --- logging ---------------------------------------------------------------------------------------------------------
 
 
